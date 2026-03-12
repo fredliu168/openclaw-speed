@@ -496,7 +496,12 @@ pub async fn test_model_connection(
                 "messages": [{"role": "user", "content": "Hi"}],
                 "max_tokens": 5
             });
-            client.post(format!("{}chat/completions", base_url))
+            let full_url = if base_url.contains("chat/completions") {
+                base_url
+            } else {
+                format!("{}chat/completions", base_url)
+            };
+            client.post(full_url)
                 .header("Authorization", format!("Bearer {}", api_key))
                 .json(&body)
                 .send()
