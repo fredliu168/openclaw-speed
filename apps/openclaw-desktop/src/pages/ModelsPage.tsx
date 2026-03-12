@@ -69,9 +69,14 @@ export function ModelsPage() {
 
         // Handle custom model ID display
         if (provider.is_custom) {
-          const model = provider.models[0];
-          if (model) {
-            newCustomModels[provider.id] = model.id.split('/').pop() || '';
+          // Check if current selected model belongs to this provider
+          if (selectedModel?.startsWith(provider.id + '/')) {
+            newCustomModels[provider.id] = selectedModel.split('/').pop() || '';
+          } else {
+            const model = provider.models[0];
+            if (model) {
+              newCustomModels[provider.id] = model.id.split('/').pop() || '';
+            }
           }
         }
       });
@@ -86,7 +91,7 @@ export function ModelsPage() {
 
   useEffect(() => {
     loadProviders();
-  }, []);
+  }, [selectedModel]); // Reload if selected model changes externally
 
   const toggleVisibility = (id: string) => {
     setKeyVisibility(v => ({ ...v, [id]: !v[id] }));
@@ -387,7 +392,7 @@ export function ModelsPage() {
                 <div className="input-group">
                   <label>{t('models.selectModel')}</label>
                   {provider.is_custom ? (
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                       <input
                         className="input"
                         placeholder={t('models.customModelPlaceholder', { defaultValue: 'e.g. gpt-4o' })}
@@ -396,11 +401,13 @@ export function ModelsPage() {
                         style={{ flex: 1 }}
                       />
                       <button
-                        className="btn btn-secondary"
+                        className={`btn ${selectedModel === `${provider.id}/${customModelIds[provider.id]}` ? 'btn-primary' : 'btn-secondary'}`}
                         onClick={() => handleSetDefault(`${provider.id}/${customModelIds[provider.id]}`)}
                         disabled={!customModelIds[provider.id]}
+                        style={{ display: 'flex', alignItems: 'center', gap: '4px' }}
                       >
-                        {t('models.setAsDefault')}
+                        {selectedModel === `${provider.id}/${customModelIds[provider.id]}` && <Star size={14} fill="currentColor" />}
+                        {selectedModel === `${provider.id}/${customModelIds[provider.id]}` ? t('models.defaultModel') : t('models.setAsDefault')}
                       </button>
                     </div>
                   ) : (
