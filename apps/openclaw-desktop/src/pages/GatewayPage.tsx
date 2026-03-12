@@ -47,9 +47,12 @@ export function GatewayPage() {
   const [autoScroll, setAutoScroll] = useState(true);
   const [logOffset, setLogOffset] = useState<number>(0);
   const [isChecking, setIsChecking] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
+  const [isStopping, setIsStopping] = useState(false);
   const [lastCheck, setLastCheck] = useState<string | null>(null);
   const [showToken, setShowToken] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const logEndRef = useRef<HTMLDivElement>(null);
   const logContainerRef = useRef<HTMLDivElement>(null);
 
@@ -151,31 +154,49 @@ export function GatewayPage() {
 
   // ── Gateway controls ──────────────────────────────────────────────────
   const handleStart = async () => {
+    setError(null);
+    setIsStarting(true);
     try {
       await invoke('start_gateway');
       setTimeout(refreshStatus, 1200);
     } catch (err) {
       console.error(err);
+      setError(String(err));
+    } finally {
+      setIsStarting(false);
     }
   };
 
   const handleStop = async () => {
+    setError(null);
+    setIsStopping(true);
     try {
       await invoke('stop_gateway');
       setTimeout(refreshStatus, 1200);
     } catch (err) {
       console.error(err);
+      setError(String(err));
+    } finally {
+      setIsStopping(false);
     }
   };
 
   const handleRestart = async () => {
+    setError(null);
+    setIsStopping(true);
     try {
       await invoke('stop_gateway');
       await new Promise(r => setTimeout(r, 500));
+      setIsStopping(false);
+      setIsStarting(true);
       await invoke('start_gateway');
       setTimeout(refreshStatus, 1200);
     } catch (err) {
       console.error(err);
+      setError(String(err));
+    } finally {
+      setIsStarting(false);
+      setIsStopping(false);
     }
   };
 
@@ -256,17 +277,17 @@ export function GatewayPage() {
 
         <div style={{ display: 'flex', gap: '12px' }}>
           {!gatewayStatus.running ? (
-            <button className="btn btn-primary" onClick={handleStart}>
+            <button className="btn btn-primary" onClick={handleStart} disabled={isStarting}>
               <Play size={16} />
-              {t('gateway.start')}
+              {isStarting ? t('common.loading') : t('gateway.start')}
             </button>
           ) : (
             <>
-              <button className="btn btn-danger" onClick={handleStop}>
+              <button className="btn btn-danger" onClick={handleStop} disabled={isStopping}>
                 <Square size={16} />
-                {t('gateway.stop')}
+                {isStopping ? t('common.loading') : t('gateway.stop')}
               </button>
-              <button className="btn btn-secondary" onClick={handleRestart}>
+              <button className="btn btn-secondary" onClick={handleRestart} disabled={isStarting || isStopping}>
                 <RotateCcw size={16} />
                 {t('gateway.restart')}
               </button>
@@ -282,6 +303,18 @@ export function GatewayPage() {
             </span>
           )}
         </div>
+        {error && (
+          <div style={{ 
+            marginTop: '12px', 
+            padding: '12px', 
+            background: 'var(--color-danger-bg)', 
+            borderRadius: 'var(--radius-sm)',
+            color: 'var(--color-danger)',
+            fontSize: '13px'
+          }}>
+            {error}
+          </div>
+        )}
       </div>
 
       {/* Token */}

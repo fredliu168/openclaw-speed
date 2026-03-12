@@ -117,14 +117,25 @@ export function ModelsPage() {
         if (key) p.apiKey = key;
         if (baseUrl) p.baseUrl = baseUrl;
         p.api = "openai-completions";
-        p.name = provider.name; // Keep name synced
         
         // Save model if custom
+        let modelIdToSetDefault = null;
         if (provider.is_custom && customModelIds[provider.id]) {
           const mId = customModelIds[provider.id];
           p.models = [
             { id: mId, name: mId }
           ];
+          // Also set as default model when saving custom model
+          modelIdToSetDefault = `${provider.id}/${mId}`;
+        }
+        
+        // Set default model for this custom provider
+        if (modelIdToSetDefault) {
+          if (!config.agents) config.agents = {};
+          if (!config.agents.defaults) config.agents.defaults = {};
+          if (!config.agents.defaults.model) config.agents.defaults.model = {};
+          config.agents.defaults.model.primary = modelIdToSetDefault;
+          setSelectedModel(modelIdToSetDefault);
         }
         
         await invoke('write_config', { content: JSON.stringify(config, null, 2) });
@@ -142,6 +153,7 @@ export function ModelsPage() {
       }
 
       await loadProviders();
+      await refreshConfig();
     } catch (err) {
       console.error('Failed to save API key:', err);
     }
@@ -284,13 +296,20 @@ export function ModelsPage() {
       </div>
 
       <div className="card-grid">
-        {providers.map(provider => (
+        {providers.map(provider => {
+          const isDefaultProvider = selectedModel?.startsWith(provider.id + '/');
+          return (
           <div
             key={provider.id}
             className={`provider-card ${expandedProvider === provider.id ? 'selected' : ''}`}
             onClick={() => setExpandedProvider(
               expandedProvider === provider.id ? null : provider.id
             )}
+            style={isDefaultProvider ? {
+              background: 'var(--color-selected-bg)',
+              borderColor: 'var(--color-selected-border)',
+              borderWidth: '2px',
+            } : undefined}
           >
             <div className="provider-card-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
@@ -309,7 +328,7 @@ export function ModelsPage() {
                           : (provider.models.find(m => m.id === selectedModel)?.name || selectedModel?.split('/').pop());
                         
                         return (
-                          <span style={{ color: 'var(--color-primary)', fontWeight: 500 }}>
+                          <span style={{ color: 'var(--color-success)', fontWeight: 600 }}>
                             {modelName}
                           </span>
                         );
@@ -411,14 +430,35 @@ export function ModelsPage() {
                 <div className="input-group">
                   <label>{t('models.selectModel')}</label>
                   {provider.is_custom ? (
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                       <input
                         className="input"
                         placeholder={t('models.customModelPlaceholder', { defaultValue: 'e.g. gpt-4o' })}
                         value={customModelIds[provider.id] || ''}
                         onChange={e => setCustomModelIds(m => ({ ...m, [provider.id]: e.target.value }))}
-                        style={{ flex: 1 }}
+                        style={{ 
+                          flex: 1, 
+                          minWidth: '120px',
+                          background: selectedModel?.startsWith(provider.id + '/') 
+                            ? 'var(--color-selected-bg)' 
+                            : undefined,
+                          borderColor: selectedModel?.startsWith(provider.id + '/') 
+                            ? 'var(--color-selected-border)' 
+                            : undefined,
+                        }}
                       />
+                      {selectedModel?.startsWith(provider.id + '/') && (
+                        <span style={{ 
+                          fontSize: '12px', 
+                          color: 'var(--color-success)', 
+                          fontWeight: 500,
+                          background: 'var(--color-success-bg)',
+                          padding: '4px 8px',
+                          borderRadius: 'var(--radius-sm)',
+                        }}>
+                          {t('models.defaultModel')}
+                        </span>
+                      )}
                       <button
                         className={`btn ${selectedModel === `${provider.id}/${customModelIds[provider.id]}` ? 'btn-primary' : 'btn-secondary'}`}
                         onClick={() => handleSetDefault(`${provider.id}/${customModelIds[provider.id]}`)}
@@ -431,7 +471,9 @@ export function ModelsPage() {
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      {provider.models.map(model => (
+                      {provider.models.map(model => {
+                        const isSelected = selectedModel === model.id;
+                        return (
                         <div
                           key={model.id}
                           style={{
@@ -439,11 +481,11 @@ export function ModelsPage() {
                             alignItems: 'center',
                             justifyContent: 'space-between',
                             padding: '10px 14px',
-                            background: selectedModel === model.id
-                              ? 'var(--color-primary-light)'
+                            background: isSelected
+                              ? 'var(--color-selected-bg)'
                               : 'var(--bg-elevated)',
-                            border: selectedModel === model.id
-                              ? '1px solid var(--color-primary)'
+                            border: isSelected
+                              ? '2px solid var(--color-selected-border)'
                               : '1px solid var(--border-subtle)',
                             borderRadius: 'var(--radius-sm)',
                             cursor: 'pointer',
@@ -459,18 +501,19 @@ export function ModelsPage() {
                               </div>
                             )}
                           </div>
-                          {selectedModel === model.id && (
-                            <Star size={16} style={{ color: 'var(--color-primary)' }} fill="var(--color-primary)" />
+                          {isSelected && (
+                            <Star size={16} style={{ color: 'var(--color-success)' }} fill="var(--color-success)" />
                           )}
                         </div>
-                      ))}
+                      )})}
                     </div>
                   )}
                 </div>
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Add Channel Modal Overlay */}

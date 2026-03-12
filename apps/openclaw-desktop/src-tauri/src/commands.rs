@@ -539,22 +539,28 @@ pub fn start_gateway() -> Result<(), String> {
         .args(["-c", "pkill -9 -f 'openclaw-gateway'; pkill -9 -f 'openclaw gateway'"])
         .status();
 
-    // open log file
-    let log_file = std::fs::File::create("/tmp/openclaw-gateway.log")
-        .map_err(|e| format!("Failed to create log file: {}", e))?;
+    // Open log file in append mode and write startup marker
+    use std::io::Write;
+    let mut log_file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("/tmp/openclaw-gateway.log")
+        .map_err(|e| format!("Failed to open log file: {}", e))?;
     
-    let log_err = log_file.try_clone().map_err(|e| e.to_string())?;
+    writeln!(log_file, "\n=== Starting gateway ===").map_err(|e| e.to_string())?;
 
-    // spawn new gateway in the background via sh to inherit PATH (for npm/brew openclaw installations)
-    Command::new("sh")
+    // Spawn new gateway in the background via sh to inherit PATH (for npm/brew openclaw installations)
+    // Use full path to openclaw and redirect output properly
+    let _status = Command::new("sh")
         .args([
             "-c", 
-            "source ~/.profile 2>/dev/null; source ~/.zshrc 2>/dev/null; OPENCLAW_DESKTOP_APP=1 nohup openclaw gateway run --bind loopback --port 18789 --force"
+            "source ~/.zprofile 2>/dev/null; source ~/.profile 2>/dev/null; source ~/.zshrc 2>/dev/null; export PATH=/usr/local/bin:/opt/homebrew/bin:$PATH; OPENCLAW_DESKTOP_APP=1 nohup openclaw gateway run --bind loopback --port 18789 --force > /tmp/openclaw-gateway.log 2>&1 &"
         ])
-        .stdout(log_file)
-        .stderr(log_err)
         .spawn()
-        .map_err(|e| format!("Failed to start gateway: {}", e))?;
+        .map_err(|e| format!("Failed to spawn gateway: {}", e))?;
+
+    // Give it a moment to start
+    std::thread::sleep(std::time::Duration::from_millis(500));
 
     Ok(())
 }

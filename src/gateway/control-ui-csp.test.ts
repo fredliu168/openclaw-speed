@@ -15,4 +15,18 @@ describe("buildControlUiCspHeader", () => {
     expect(csp).toContain("https://fonts.googleapis.com");
     expect(csp).toContain("font-src 'self' https://fonts.gstatic.com");
   });
+
+  it("allows framing from tauri, localhost and 127.0.0.1 in desktop mode", () => {
+    process.env.OPENCLAW_DESKTOP_APP = "1";
+    try {
+      const csp = buildControlUiCspHeader();
+      expect(csp).toContain("frame-ancestors");
+      expect(csp).toContain("tauri://localhost");
+      expect(csp).toContain("http://localhost:*");
+      expect(csp).toContain("http://127.0.0.1:*");
+      expect(csp).not.toContain("frame-ancestors 'none'");
+    } finally {
+      delete process.env.OPENCLAW_DESKTOP_APP;
+    }
+  });
 });

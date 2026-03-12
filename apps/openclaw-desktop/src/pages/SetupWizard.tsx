@@ -82,7 +82,21 @@ export function SetupWizard() {
     if (setupStep === 'model-config') loadProviders();
   }, [setupStep]);
 
-  const goNext = () => {
+  const goNext = async () => {
+    // Save model config when leaving model-config step
+    if (setupStep === 'model-config' && selectedModel) {
+      try {
+        const configStr = await invoke<string>('read_config');
+        const config = configStr ? JSON.parse(configStr) : {};
+        if (!config.agents) config.agents = {};
+        if (!config.agents.defaults) config.agents.defaults = {};
+        if (!config.agents.defaults.model) config.agents.defaults.model = {};
+        config.agents.defaults.model.primary = selectedModel;
+        await invoke('write_config', { content: JSON.stringify(config, null, 2) });
+      } catch (err) {
+        console.error('Failed to save model config:', err);
+      }
+    }
     const next = steps[stepIndex + 1];
     if (next) setSetupStep(next);
   };
@@ -92,7 +106,21 @@ export function SetupWizard() {
     if (prev) setSetupStep(prev);
   };
 
-  const finishSetup = () => {
+  const finishSetup = async () => {
+    // Save model config before finishing setup
+    if (selectedModel) {
+      try {
+        const configStr = await invoke<string>('read_config');
+        const config = configStr ? JSON.parse(configStr) : {};
+        if (!config.agents) config.agents = {};
+        if (!config.agents.defaults) config.agents.defaults = {};
+        if (!config.agents.defaults.model) config.agents.defaults.model = {};
+        config.agents.defaults.model.primary = selectedModel;
+        await invoke('write_config', { content: JSON.stringify(config, null, 2) });
+      } catch (err) {
+        console.error('Failed to save model config:', err);
+      }
+    }
     setSetupCompleted(true);
     setCurrentPage('dashboard');
   };

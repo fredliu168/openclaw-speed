@@ -1,6 +1,6 @@
 export function buildControlUiCspHeader(): string {
   const allowIframe = process.env.OPENCLAW_DESKTOP_APP === "1";
-  const frameAncestors = allowIframe ? "'self' tauri://localhost http://localhost:*" : "'none'";
+  const frameAncestors = allowIframe ? "'self' tauri://localhost http://localhost:* http://127.0.0.1:*" : "'none'";
 
   // Control UI: block framing, block inline scripts, keep styles permissive
   // (UI uses a lot of inline style attributes in templates).

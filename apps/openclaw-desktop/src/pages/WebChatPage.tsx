@@ -53,6 +53,25 @@ export function WebChatPage() {
     }
   };
 
+  // Check gateway status periodically
+  useEffect(() => {
+    const checkStatus = async () => {
+      try {
+        const status = await invoke<any>('check_gateway_status');
+        setGatewayStatus(status);
+      } catch (e) {
+        console.error('Failed to check gateway status:', e);
+      }
+    };
+    
+    // Check immediately
+    checkStatus();
+    
+    // Then check every 3 seconds
+    const interval = setInterval(checkStatus, 3000);
+    return () => clearInterval(interval);
+  }, [setGatewayStatus]);
+
   // 1. Loading state
   if (isLoading) {
     return (
