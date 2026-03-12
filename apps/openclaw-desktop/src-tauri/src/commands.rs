@@ -493,7 +493,9 @@ pub async fn test_model_connection(
             // OpenAI style
             let body = serde_json::json!({
                 "model": model,
-                "messages": [{"role": "user", "content": "Hi"}],
+                "stream": true,
+                "temperature": 0.8,
+                "messages": [{"role": "user", "content": "你好"}],
                 "max_tokens": 5
             });
             let full_url = if base_url.contains("chat/completions") {
