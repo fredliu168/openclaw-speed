@@ -405,7 +405,10 @@ pub async fn test_model_connection(
         config_json.get("models")?.get("providers")?.get(id)?.as_object()
     };
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("Failed to build HTTP client: {}", e))?;
     
     // Determine API Key and Base URL based on provider
     let (api_key, base_url) = match provider_id.as_str() {

@@ -171,18 +171,32 @@ export function ModelsPage() {
     // Use the prefix-stripped ID for the backend
     if (provider.is_custom) {
       const customId = customModelIds[provider.id];
-      if (!customId) return;
-      modelToTest = customId;
+      if (customId) {
+        modelToTest = customId;
+      } else {
+        modelToTest = provider.models[0]?.id.split('/').pop() || '';
+      }
     } else {
       modelToTest = modelToTest?.split('/').pop() || '';
     }
 
-    if (!modelToTest) return;
+    if (!modelToTest) {
+      console.warn('No model found for testing');
+      return;
+    }
+
+    console.log('Testing connection for provider:', provider.id);
+    console.log('Model to test:', modelToTest);
+    console.log('Overrides:', { 
+      key: apiKeys[provider.id], 
+      url: baseUrls[provider.id] 
+    });
 
     setTestingModel(provider.id);
     setTestResult(prev => ({ ...prev, [provider.id]: null }));
 
     try {
+      console.log('Invoking test_model_connection...');
       const success = await invoke<boolean>('test_model_connection', {
         providerId: provider.id,
         model: modelToTest,
