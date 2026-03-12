@@ -119,6 +119,14 @@ export function ModelsPage() {
         p.api = "openai-completions";
         p.name = provider.name; // Keep name synced
         
+        // Save model if custom
+        if (provider.is_custom && customModelIds[provider.id]) {
+          const mId = customModelIds[provider.id];
+          p.models = [
+            { id: mId, name: mId }
+          ];
+        }
+        
         await invoke('write_config', { content: JSON.stringify(config, null, 2) });
       } else if (provider.env_key) {
         // Legacy .env saving for default non-custom providers (OpenAI, Anthropic, etc)

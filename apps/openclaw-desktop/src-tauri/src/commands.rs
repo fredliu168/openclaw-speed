@@ -268,6 +268,8 @@ pub fn get_model_providers() -> Vec<ModelProvider> {
     let mut custom_base_url = get_env_val("CUSTOM_OPENAI_BASE_URL");
     let mut custom_api_key = get_env_val("CUSTOM_OPENAI_API_KEY");
 
+    let mut custom_models = Vec::new();
+
     // Add dynamic providers from openclaw.json
     if let Some(config_providers) = config_json.get("models").and_then(|m| m.get("providers")).and_then(|p| p.as_object()) {
         for (id, data) in config_providers {
@@ -285,22 +287,6 @@ pub fn get_model_providers() -> Vec<ModelProvider> {
                 continue;
             }
 
-            if id == "custom" {
-                if let Some(ak) = data.get("apiKey").and_then(|v| v.as_str()) {
-                    custom_api_key = Some(ak.to_string());
-                }
-                if let Some(bu) = data.get("baseUrl").and_then(|v| v.as_str()) {
-                    custom_base_url = Some(bu.to_string());
-                }
-                custom_configured = custom_api_key.is_some() && custom_base_url.is_some();
-                continue;
-            }
-
-            // Other dynamic providers (treat as OpenAI Compatible)
-            let name = data.get("name").and_then(|v| v.as_str()).unwrap_or(id);
-            let api_key = data.get("apiKey").and_then(|v| v.as_str()).map(|s| s.to_string());
-            let base_url = data.get("baseUrl").and_then(|v| v.as_str()).map(|s| s.to_string());
-            
             let mut models = Vec::new();
             if let Some(config_models) = data.get("models").and_then(|m| m.as_array()) {
                 for m in config_models {
@@ -315,6 +301,25 @@ pub fn get_model_providers() -> Vec<ModelProvider> {
                 }
             }
 
+            if id == "custom" {
+                if let Some(ak) = data.get("apiKey").and_then(|v| v.as_str()) {
+                    custom_api_key = Some(ak.to_string());
+                }
+                if let Some(bu) = data.get("baseUrl").and_then(|v| v.as_str()) {
+                    custom_base_url = Some(bu.to_string());
+                }
+                custom_configured = custom_api_key.is_some() && custom_base_url.is_some();
+                if !models.is_empty() {
+                    custom_models = models;
+                }
+                continue;
+            }
+
+            // Other dynamic providers (treat as OpenAI Compatible)
+            let name = data.get("name").and_then(|v| v.as_str()).unwrap_or(id);
+            let api_key = data.get("apiKey").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let base_url = data.get("baseUrl").and_then(|v| v.as_str()).map(|s| s.to_string());
+            
             if models.is_empty() {
                 models.push(ModelInfo {
                     id: format!("{}/default", id),
@@ -338,6 +343,15 @@ pub fn get_model_providers() -> Vec<ModelProvider> {
         }
     }
 
+    if custom_models.is_empty() {
+        custom_models.push(ModelInfo { 
+            id: "custom/your-model-name".into(), 
+            name: "Custom Model".into(), 
+            provider: "custom".into(), 
+            description: Some("自定义模型名称".into()) 
+        });
+    }
+
     // Add the default "custom" template
     providers.push(ModelProvider {
         id: "custom".into(),
@@ -348,9 +362,7 @@ pub fn get_model_providers() -> Vec<ModelProvider> {
         base_url: custom_base_url,
         is_custom: true,
         configured: custom_configured,
-        models: vec![
-            ModelInfo { id: "custom/your-model-name".into(), name: "Custom Model".into(), provider: "custom".into(), description: Some("自定义模型名称".into()) },
-        ],
+        models: custom_models,
     });
 
     // Combine standard and dynamic providers
