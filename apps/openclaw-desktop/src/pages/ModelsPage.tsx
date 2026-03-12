@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '../stores/appStore';
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Eye,
   EyeOff,
@@ -32,7 +32,7 @@ export function ModelsPage() {
   const [newApiKey, setNewApiKey] = useState('');
   const [newModelId, setNewModelId] = useState('');
 
-  const loadProviders = async () => {
+  const loadProviders = useCallback(async () => {
     try {
       const p = await invoke<ModelProvider[]>('get_model_providers');
       setProviders(p);
@@ -87,11 +87,11 @@ export function ModelsPage() {
     } catch (err) {
       console.error(err);
     }
-  };
+  }, [selectedModel, setProviders]);
 
   useEffect(() => {
     loadProviders();
-  }, [selectedModel]); // Reload if selected model changes externally
+  }, [loadProviders]); // Reload if selected model changes externally
 
   const toggleVisibility = (id: string) => {
     setKeyVisibility(v => ({ ...v, [id]: !v[id] }));
