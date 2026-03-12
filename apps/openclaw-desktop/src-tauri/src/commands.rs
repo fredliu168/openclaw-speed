@@ -419,13 +419,19 @@ pub async fn test_model_connection(provider_id: String, model: String) -> Result
         },
         _ => {
             // Dynamic or custom provider
-            let provider = get_config_provider(&provider_id).ok_or(format!("Provider {} not found in config", provider_id))?;
-            let key = provider.get("apiKey").and_then(|v| v.as_str()).map(|s| s.to_string())
+            let provider = get_config_provider(&provider_id);
+            
+            let key = provider.and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
                 .or_else(|| if provider_id == "custom" { get_env_val("CUSTOM_OPENAI_API_KEY") } else { None })
                 .ok_or(format!("No API key found for provider {}", provider_id))?;
-            let mut url = provider.get("baseUrl").and_then(|v| v.as_str()).map(|s| s.to_string())
+                
+            let mut url = provider.and_then(|p| p.get("baseUrl")).and_then(|v| v.as_str()).map(|s| s.to_string())
                 .or_else(|| if provider_id == "custom" { get_env_val("CUSTOM_OPENAI_BASE_URL") } else { None })
                 .ok_or(format!("No Base URL found for provider {}", provider_id))?;
+                
+            let _api = provider.and_then(|p| p.get("api")).and_then(|v| v.as_str()).map(|s| s.to_string())
+                .unwrap_or_else(|| "openai-completions".to_string());
+
             if !url.ends_with('/') {
                 url.push('/');
             }
