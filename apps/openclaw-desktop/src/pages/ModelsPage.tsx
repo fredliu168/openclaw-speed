@@ -28,6 +28,9 @@ export function ModelsPage() {
   const [showAddChannel, setShowAddChannel] = useState(false);
   const [newChannelId, setNewChannelId] = useState('');
   const [newChannelName, setNewChannelName] = useState('');
+  const [newBaseUrl, setNewBaseUrl] = useState('');
+  const [newApiKey, setNewApiKey] = useState('');
+  const [newModelId, setNewModelId] = useState('');
 
   const loadProviders = async () => {
     try {
@@ -199,10 +202,13 @@ export function ModelsPage() {
       config.models.providers[id] = {
         name: newChannelName,
         api: "openai-completions",
-        baseUrl: "",
-        apiKey: "",
+        baseUrl: newBaseUrl,
+        apiKey: newApiKey,
         models: [
-          { id: "default", name: "Default Model" }
+          { 
+            id: newModelId || "default", 
+            name: newModelId || "Default Model" 
+          }
         ]
       };
       
@@ -210,6 +216,9 @@ export function ModelsPage() {
       setShowAddChannel(false);
       setNewChannelId('');
       setNewChannelName('');
+      setNewBaseUrl('');
+      setNewApiKey('');
+      setNewModelId('');
       await loadProviders();
       setExpandedProvider(id);
     } catch (err) {
@@ -449,7 +458,7 @@ export function ModelsPage() {
               </button>
             </div>
             <div className="modal-body">
-              <div className="input-group">
+              <div className="input-group" style={{ marginBottom: '12px' }}>
                 <label>{t('models.channelId')}</label>
                 <input 
                   className="input" 
@@ -458,13 +467,49 @@ export function ModelsPage() {
                   placeholder="deepseek"
                 />
               </div>
-              <div className="input-group">
+              <div className="input-group" style={{ marginBottom: '12px' }}>
                 <label>{t('models.channelName')}</label>
                 <input 
                   className="input" 
                   value={newChannelName} 
                   onChange={e => setNewChannelName(e.target.value)}
                   placeholder="DeepSeek API"
+                />
+              </div>
+              <div className="input-group" style={{ marginBottom: '12px' }}>
+                <label>{t('models.baseUrl')}</label>
+                <input 
+                  className="input" 
+                  value={newBaseUrl} 
+                  onChange={e => setNewBaseUrl(e.target.value)}
+                  placeholder="https://api.deepseek.com/v1"
+                />
+              </div>
+              <div className="input-group" style={{ marginBottom: '12px' }}>
+                <label>{t('models.apiKey')}</label>
+                <div className="input-with-action">
+                  <input 
+                    className="input" 
+                    type={keyVisibility['new-channel'] ? 'text' : 'password'}
+                    value={newApiKey} 
+                    onChange={e => setNewApiKey(e.target.value)}
+                    placeholder="sk-..."
+                  />
+                  <button
+                    className="btn btn-icon btn-secondary"
+                    onClick={() => setKeyVisibility(v => ({ ...v, 'new-channel': !v['new-channel'] }))}
+                  >
+                    {keyVisibility['new-channel'] ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+              <div className="input-group">
+                <label>{t('models.selectModel')}</label>
+                <input 
+                  className="input" 
+                  value={newModelId} 
+                  onChange={e => setNewModelId(e.target.value)}
+                  placeholder="deepseek-chat"
                 />
               </div>
             </div>
