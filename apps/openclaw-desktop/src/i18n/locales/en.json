@@ -91,7 +91,11 @@
     "recommended": "Recommended",
     "modelCount": "{{count}} models",
     "availableCount": "{{count}} available models",
-    "recommendedPrefix": "Recommended: "
+    "recommendedPrefix": "Recommended: ",
+    "addChannel": "Add OpenAI Compatible Channel",
+    "channelId": "Channel ID (lowercase/numbers)",
+    "channelName": "Channel Name",
+    "deleteChannel": "Delete Channel"
   },
   "channels": {
     "title": "Channel Configuration",

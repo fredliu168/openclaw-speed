@@ -91,7 +91,11 @@
     "recommended": "推荐",
     "modelCount": "{{count}} 个模型",
     "availableCount": "{{count}} 个可用模型",
-    "recommendedPrefix": "推荐: "
+    "recommendedPrefix": "推荐: ",
+    "addChannel": "添加 OpenAI 兼容渠道",
+    "channelId": "渠道 ID (英文/数字)",
+    "channelName": "渠道名称",
+    "deleteChannel": "删除渠道"
   },
   "channels": {
     "title": "频道配置",

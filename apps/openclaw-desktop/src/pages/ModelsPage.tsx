@@ -7,12 +7,15 @@ import {
   EyeOff,
   Save,
   Star,
+  Plus,
+  Trash2,
+  X,
 } from 'lucide-react';
 import type { ModelProvider } from '../types';
 
 export function ModelsPage() {
   const { t } = useTranslation();
-  const { providers, setProviders, selectedModel, setSelectedModel } = useAppStore();
+  const { providers, setProviders, selectedModel, setSelectedModel, refreshConfig } = useAppStore();
   const [expandedProvider, setExpandedProvider] = useState<string | null>(null);
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
   const [keyVisibility, setKeyVisibility] = useState<Record<string, boolean>>({});
@@ -20,57 +23,65 @@ export function ModelsPage() {
   const [customModelIds, setCustomModelIds] = useState<Record<string, string>>({});
   const [testingModel, setTestingModel] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<Record<string, 'success' | 'error' | null>>({});
+  
+  // Add channel state
+  const [showAddChannel, setShowAddChannel] = useState(false);
+  const [newChannelId, setNewChannelId] = useState('');
+  const [newChannelName, setNewChannelName] = useState('');
 
-  useEffect(() => {
-    const loadProviders = async () => {
-      try {
-        const p = await invoke<ModelProvider[]>('get_model_providers');
-        setProviders(p);
+  const loadProviders = async () => {
+    try {
+      const p = await invoke<ModelProvider[]>('get_model_providers');
+      setProviders(p);
 
-        // Load existing values from .env
-        const envContent = await invoke<string>('read_env_file');
-        const envLines = envContent.split('\n');
-        const envMap: Record<string, string> = {};
-        envLines.forEach(line => {
-          const trimmed = line.trim();
-          if (trimmed && !trimmed.startsWith('#') && trimmed.includes('=')) {
-            const [k, ...v] = trimmed.split('=');
-            envMap[k.trim()] = v.join('=').trim();
-          }
-        });
+      // Load existing values from .env (for legacy/env-based ones)
+      const envContent = await invoke<string>('read_env_file');
+      const envLines = envContent.split('\n');
+      const envMap: Record<string, string> = {};
+      envLines.forEach(line => {
+        const trimmed = line.trim();
+        if (trimmed && !trimmed.startsWith('#') && trimmed.includes('=')) {
+          const [k, ...v] = trimmed.split('=');
+          envMap[k.trim()] = v.join('=').trim();
+        }
+      });
 
-        const newApiKeys: Record<string, string> = {};
-        const newBaseUrls: Record<string, string> = {};
-        p.forEach(provider => {
-          if (envMap[provider.env_key]) {
-            newApiKeys[provider.id] = envMap[provider.env_key];
-          }
-          if (provider.base_url_key && envMap[provider.base_url_key]) {
-            newBaseUrls[provider.id] = envMap[provider.base_url_key];
-          }
-        });
-        setApiKeys(newApiKeys);
-        setBaseUrls(newBaseUrls);
+      const newApiKeys: Record<string, string> = {};
+      const newBaseUrls: Record<string, string> = {};
+      const newCustomModels: Record<string, string> = {};
 
-        // Load current custom model name if applicable
-        const configStr = await invoke<string>('read_config');
-        if (configStr) {
-          const config = JSON.parse(configStr);
-          const primaryModel = config.agents?.defaults?.model?.primary || '';
-          
-          // Determine if it's a custom model
-          const isKnownProvider = p.some(prov => !prov.is_custom && primaryModel.startsWith(prov.id + '/'));
-          if (!isKnownProvider && primaryModel) {
-            const cleanModel = primaryModel.startsWith('custom/') 
-              ? primaryModel.replace('custom/', '') 
-              : primaryModel;
-            setCustomModelIds({ custom: cleanModel });
+      p.forEach(provider => {
+        // Priority 1: Direct from Rust (populated from openclaw.json or .env)
+        if (provider.api_key) {
+          newApiKeys[provider.id] = provider.api_key;
+        } else if (provider.env_key && envMap[provider.env_key]) {
+          newApiKeys[provider.id] = envMap[provider.env_key];
+        }
+
+        if (provider.base_url) {
+          newBaseUrls[provider.id] = provider.base_url;
+        } else if (provider.base_url_key && envMap[provider.base_url_key]) {
+          newBaseUrls[provider.id] = envMap[provider.base_url_key];
+        }
+
+        // Handle custom model ID display
+        if (provider.is_custom) {
+          const model = provider.models[0];
+          if (model) {
+            newCustomModels[provider.id] = model.id.split('/').pop() || '';
           }
         }
-      } catch (err) {
-        console.error(err);
-      }
-    };
+      });
+
+      setApiKeys(newApiKeys);
+      setBaseUrls(newBaseUrls);
+      setCustomModelIds(newCustomModels);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  useEffect(() => {
     loadProviders();
   }, []);
 
@@ -81,27 +92,45 @@ export function ModelsPage() {
   const handleSaveKey = async (provider: ModelProvider) => {
     const key = apiKeys[provider.id];
     const baseUrl = baseUrls[provider.id];
-    if (!key && !baseUrl) return;
-
+    
     try {
-      const envContent = await invoke<string>('read_env_file');
-      let lines = envContent.split('\n');
-      
-      if (key) {
-        lines = lines.filter(l => !l.startsWith(provider.env_key + '='));
-        lines.push(`${provider.env_key}=${key}`);
-      }
-      
-      if (provider.is_custom && provider.base_url_key && baseUrl) {
-        lines = lines.filter(l => !l.startsWith(provider.base_url_key! + '='));
-        lines.push(`${provider.base_url_key}=${baseUrl}`);
+      // For standard providers WITHOUT env_key override (some might have it set to empty now),
+      // or for dynamic providers, we save to openclaw.json
+      if (!provider.env_key || provider.id !== 'custom') {
+        const configStr = await invoke<string>('read_config');
+        const config = configStr ? JSON.parse(configStr) : {};
+        if (!config.models) config.models = {};
+        if (!config.models.providers) config.models.providers = {};
+        
+        if (!config.models.providers[provider.id]) {
+          config.models.providers[provider.id] = {};
+        }
+        
+        const p = config.models.providers[provider.id];
+        if (key) p.apiKey = key;
+        if (baseUrl) p.baseUrl = baseUrl;
+        p.api = "openai-completions";
+        
+        await invoke('write_config', { content: JSON.stringify(config, null, 2) });
+      } else {
+        // Legacy .env saving for default providers
+        const envContent = await invoke<string>('read_env_file');
+        let lines = envContent.split('\n');
+        
+        if (key) {
+          lines = lines.filter(l => !l.startsWith(provider.env_key + '='));
+          lines.push(`${provider.env_key}=${key}`);
+        }
+        
+        if (provider.is_custom && provider.base_url_key && baseUrl) {
+          lines = lines.filter(l => !l.startsWith(provider.base_url_key! + '='));
+          lines.push(`${provider.base_url_key}=${baseUrl}`);
+        }
+
+        await invoke('write_env_file', { content: lines.join('\n') });
       }
 
-      await invoke('write_env_file', { content: lines.join('\n') });
-
-      // Refresh providers
-      const p = await invoke<ModelProvider[]>('get_model_providers');
-      setProviders(p);
+      await loadProviders();
     } catch (err) {
       console.error('Failed to save API key:', err);
     }
@@ -119,6 +148,7 @@ export function ModelsPage() {
       
       config.agents.defaults.model.primary = modelId;
       await invoke('write_config', { content: JSON.stringify(config, null, 2) });
+      await refreshConfig();
     } catch (err) {
       console.error('Failed to set default model:', err);
     }
@@ -127,10 +157,13 @@ export function ModelsPage() {
   const handleTestConnection = async (provider: ModelProvider) => {
     let modelToTest = provider.models[0]?.id;
     
+    // Use the prefix-stripped ID for the backend
     if (provider.is_custom) {
       const customId = customModelIds[provider.id];
       if (!customId) return;
       modelToTest = customId;
+    } else {
+      modelToTest = modelToTest?.split('/').pop() || '';
     }
 
     if (!modelToTest) return;
@@ -141,7 +174,7 @@ export function ModelsPage() {
     try {
       const success = await invoke<boolean>('test_model_connection', {
         providerId: provider.id,
-        model: modelToTest.replace(`${provider.id}/`, '') // Strip prefix if present for the Rust backend
+        model: modelToTest
       });
       setTestResult(prev => ({ ...prev, [provider.id]: success ? 'success' : 'error' }));
     } catch (err) {
@@ -152,11 +185,69 @@ export function ModelsPage() {
     }
   };
 
+  const handleAddChannel = async () => {
+    if (!newChannelId || !newChannelName) return;
+    
+    const id = newChannelId.toLowerCase().replace(/[^a-z0-9]/g, '-');
+    
+    try {
+      const configStr = await invoke<string>('read_config');
+      const config = configStr ? JSON.parse(configStr) : {};
+      if (!config.models) config.models = {};
+      if (!config.models.providers) config.models.providers = {};
+      
+      config.models.providers[id] = {
+        name: newChannelName,
+        api: "openai-completions",
+        baseUrl: "",
+        apiKey: "",
+        models: [
+          { id: "default", name: "Default Model" }
+        ]
+      };
+      
+      await invoke('write_config', { content: JSON.stringify(config, null, 2) });
+      setShowAddChannel(false);
+      setNewChannelId('');
+      setNewChannelName('');
+      await loadProviders();
+      setExpandedProvider(id);
+    } catch (err) {
+      console.error('Failed to add channel:', err);
+    }
+  };
+
+  const handleDeleteChannel = async (id: string) => {
+    if (!window.confirm(t('common.confirm'))) return;
+    
+    try {
+      const configStr = await invoke<string>('read_config');
+      const config = configStr ? JSON.parse(configStr) : {};
+      if (config.models?.providers) {
+        delete config.models.providers[id];
+        await invoke('write_config', { content: JSON.stringify(config, null, 2) });
+        await loadProviders();
+      }
+    } catch (err) {
+      console.error('Failed to delete channel:', err);
+    }
+  };
+
   return (
     <div className="animate-fade-in">
-      <div className="page-header">
-        <h1>{t('models.title')}</h1>
-        <p>{t('models.subtitle')}</p>
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+        <div>
+          <h1>{t('models.title')}</h1>
+          <p>{t('models.subtitle')}</p>
+        </div>
+        <button 
+          className="btn btn-primary" 
+          onClick={() => setShowAddChannel(true)}
+          style={{ marginBottom: '8px' }}
+        >
+          <Plus size={18} />
+          {t('models.addChannel')}
+        </button>
       </div>
 
       <div className="card-grid">
@@ -169,7 +260,7 @@ export function ModelsPage() {
             )}
           >
             <div className="provider-card-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
                 <div className={`provider-icon ${provider.id}`}>
                   {provider.name.charAt(0)}
                 </div>
@@ -177,13 +268,11 @@ export function ModelsPage() {
                   <div style={{ fontWeight: 600 }}>{provider.name}</div>
                   <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                     {(() => {
-                      const isActive = provider.is_custom
-                        ? (selectedModel && !providers.some(p => !p.is_custom && selectedModel.startsWith(p.id + '/')))
-                        : (selectedModel?.startsWith(provider.id + '/'));
+                      const isActive = selectedModel?.startsWith(provider.id + '/');
                       
                       if (isActive) {
                         const modelName = provider.is_custom 
-                          ? (selectedModel?.replace('custom/', '') || '')
+                          ? (selectedModel?.split('/').pop() || '')
                           : (provider.models.find(m => m.id === selectedModel)?.name || selectedModel?.split('/').pop());
                         
                         return (
@@ -197,10 +286,25 @@ export function ModelsPage() {
                   </div>
                 </div>
               </div>
-              <span className={`badge ${provider.configured ? 'badge-success' : 'badge-warning'}`}>
-                <span className="badge-dot" />
-                {provider.configured ? t('models.configured') : t('models.notConfigured')}
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span className={`badge ${provider.configured ? 'badge-success' : 'badge-warning'}`}>
+                  <span className="badge-dot" />
+                  {provider.configured ? t('models.configured') : t('models.notConfigured')}
+                </span>
+                
+                {provider.is_custom && provider.id !== 'custom' && (
+                  <button 
+                    className="btn btn-icon btn-ghost btn-sm"
+                    style={{ color: 'var(--color-danger)' }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteChannel(provider.id);
+                    }}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+              </div>
             </div>
 
             {expandedProvider === provider.id && (
@@ -208,9 +312,9 @@ export function ModelsPage() {
                 <div className="divider" />
 
                 {/* Base URL Input for Custom Providers */}
-                {provider.is_custom && provider.base_url_key && (
+                {(provider.is_custom || provider.base_url !== undefined) && (
                   <div className="input-group" style={{ marginBottom: '16px' }}>
-                    <label>{t('models.baseUrl')} ({provider.base_url_key})</label>
+                    <label>{t('models.baseUrl')}</label>
                     <div className="input-with-action">
                       <input
                         className="input"
@@ -225,7 +329,7 @@ export function ModelsPage() {
 
                 {/* API Key Input */}
                 <div className="input-group" style={{ marginBottom: '16px' }}>
-                  <label>{t('models.apiKey')} ({provider.env_key})</label>
+                  <label>{t('models.apiKey')}</label>
                   <div className="input-with-action">
                     <input
                       className="input"
@@ -333,6 +437,53 @@ export function ModelsPage() {
           </div>
         ))}
       </div>
+
+      {/* Add Channel Modal Overlay */}
+      {showAddChannel && (
+        <div className="modal-overlay" onClick={() => setShowAddChannel(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>{t('models.addChannel')}</h3>
+              <button className="btn btn-icon btn-ghost" onClick={() => setShowAddChannel(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="input-group">
+                <label>{t('models.channelId')}</label>
+                <input 
+                  className="input" 
+                  value={newChannelId} 
+                  onChange={e => setNewChannelId(e.target.value)}
+                  placeholder="deepseek"
+                />
+              </div>
+              <div className="input-group">
+                <label>{t('models.channelName')}</label>
+                <input 
+                  className="input" 
+                  value={newChannelName} 
+                  onChange={e => setNewChannelName(e.target.value)}
+                  placeholder="DeepSeek API"
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-secondary" onClick={() => setShowAddChannel(false)}>
+                {t('common.cancel')}
+              </button>
+              <button 
+                className="btn btn-primary" 
+                onClick={handleAddChannel}
+                disabled={!newChannelId || !newChannelName}
+              >
+                {t('common.confirm')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+

@@ -39,7 +39,7 @@ export function Sidebar() {
           <img src="/openclaw.png" alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: 'var(--radius-sm)' }} />
         </div>
         <div>
-          <div className="brand-text">SPEED CLAW</div>
+          <div className="brand-text">OpenClaw SPEED</div>
           <div className="brand-version">v2026.3.9</div>
         </div>
       </div>

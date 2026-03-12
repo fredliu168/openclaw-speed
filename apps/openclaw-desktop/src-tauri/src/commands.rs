@@ -172,32 +172,46 @@ pub fn get_model_providers() -> Vec<ModelProvider> {
         .and_then(|p| fs::read_to_string(p).ok())
         .unwrap_or_default();
 
-    let has_key = |key: &str| -> bool {
+    let has_env_key = |key: &str| -> bool {
         env_content.lines().any(|line| {
             let trimmed = line.trim();
             !trimmed.starts_with('#') && trimmed.starts_with(key) && trimmed.contains('=')
         })
     };
 
-    vec![
-        ModelProvider {
-            id: "custom".into(),
-            name: "OpenAI Compatible".into(),
-            env_key: "CUSTOM_OPENAI_API_KEY".into(),
-            base_url_key: Some("CUSTOM_OPENAI_BASE_URL".into()),
-            is_custom: true,
-            configured: has_key("CUSTOM_OPENAI_API_KEY") && has_key("CUSTOM_OPENAI_BASE_URL"),
-            models: vec![
-                ModelInfo { id: "custom/your-model-name".into(), name: "Custom Model".into(), provider: "custom".into(), description: Some("自定义模型名称".into()) },
-            ],
-        },
+    let get_env_val = |key: &str| -> Option<String> {
+        env_content.lines().find_map(|line| {
+            let trimmed = line.trim();
+            if !trimmed.starts_with('#') && trimmed.starts_with(key) && trimmed.contains('=') {
+                Some(trimmed.splitn(2, '=').nth(1)?.to_string())
+            } else {
+                None
+            }
+        })
+    };
+
+    let config_path = crate::get_config_path();
+    let config_json: serde_json::Value = config_path
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(serde_json::Value::Null);
+
+    let mut providers: Vec<ModelProvider> = Vec::new();
+
+    // Standard hardcoded providers
+    let standard_ids = vec!["openai", "anthropic", "google", "openrouter"];
+    
+    // Setup initial static list (with env key checks)
+    let mut known_providers = vec![
         ModelProvider {
             id: "openai".into(),
             name: "OpenAI".into(),
             env_key: "OPENAI_API_KEY".into(),
             base_url_key: None,
+            api_key: get_env_val("OPENAI_API_KEY"),
+            base_url: None,
             is_custom: false,
-            configured: has_key("OPENAI_API_KEY"),
+            configured: has_env_key("OPENAI_API_KEY"),
             models: vec![
                 ModelInfo { id: "openai/gpt-5.2".into(), name: "GPT-5.2".into(), provider: "openai".into(), description: Some("最新旗舰模型，通用性最佳".into()) },
                 ModelInfo { id: "openai/gpt-4.1".into(), name: "GPT-4.1".into(), provider: "openai".into(), description: Some("高性能通用模型".into()) },
@@ -210,8 +224,10 @@ pub fn get_model_providers() -> Vec<ModelProvider> {
             name: "Anthropic".into(),
             env_key: "ANTHROPIC_API_KEY".into(),
             base_url_key: None,
+            api_key: get_env_val("ANTHROPIC_API_KEY"),
+            base_url: None,
             is_custom: false,
-            configured: has_key("ANTHROPIC_API_KEY"),
+            configured: has_env_key("ANTHROPIC_API_KEY"),
             models: vec![
                 ModelInfo { id: "anthropic/claude-opus-4-6".into(), name: "Claude Opus 4.6".into(), provider: "anthropic".into(), description: Some("推荐：最强综合能力".into()) },
                 ModelInfo { id: "anthropic/claude-sonnet-4".into(), name: "Claude Sonnet 4".into(), provider: "anthropic".into(), description: Some("平衡性能与速度".into()) },
@@ -223,8 +239,10 @@ pub fn get_model_providers() -> Vec<ModelProvider> {
             name: "Google Gemini".into(),
             env_key: "GEMINI_API_KEY".into(),
             base_url_key: None,
+            api_key: get_env_val("GEMINI_API_KEY"),
+            base_url: None,
             is_custom: false,
-            configured: has_key("GEMINI_API_KEY"),
+            configured: has_env_key("GEMINI_API_KEY"),
             models: vec![
                 ModelInfo { id: "google/gemini-3.0-pro".into(), name: "Gemini 3.0 Pro".into(), provider: "google".into(), description: Some("推荐：性价比最优".into()) },
                 ModelInfo { id: "google/gemini-2.5-flash".into(), name: "Gemini 2.5 Flash".into(), provider: "google".into(), description: Some("超快推理速度".into()) },
@@ -235,13 +253,110 @@ pub fn get_model_providers() -> Vec<ModelProvider> {
             name: "OpenRouter".into(),
             env_key: "OPENROUTER_API_KEY".into(),
             base_url_key: None,
+            api_key: get_env_val("OPENROUTER_API_KEY"),
+            base_url: None,
             is_custom: false,
-            configured: has_key("OPENROUTER_API_KEY"),
+            configured: has_env_key("OPENROUTER_API_KEY"),
             models: vec![
                 ModelInfo { id: "openrouter/auto".into(), name: "Auto (智能路由)".into(), provider: "openrouter".into(), description: Some("自动选择最佳模型".into()) },
             ],
         },
-    ]
+    ];
+
+    // Check for "custom" in .env
+    let mut custom_configured = has_env_key("CUSTOM_OPENAI_API_KEY") && has_env_key("CUSTOM_OPENAI_BASE_URL");
+    let mut custom_base_url = get_env_val("CUSTOM_OPENAI_BASE_URL");
+    let mut custom_api_key = get_env_val("CUSTOM_OPENAI_API_KEY");
+
+    // Add dynamic providers from openclaw.json
+    if let Some(config_providers) = config_json.get("models").and_then(|m| m.get("providers")).and_then(|p| p.as_object()) {
+        for (id, data) in config_providers {
+            if standard_ids.contains(&id.as_str()) {
+                // Update standard provider if found in config
+                if let Some(p) = known_providers.iter_mut().find(|p| &p.id == id) {
+                    if let Some(ak) = data.get("apiKey").and_then(|v| v.as_str()) {
+                        p.api_key = Some(ak.to_string());
+                        p.configured = true;
+                    }
+                    if let Some(bu) = data.get("baseUrl").and_then(|v| v.as_str()) {
+                        p.base_url = Some(bu.to_string());
+                    }
+                }
+                continue;
+            }
+
+            if id == "custom" {
+                if let Some(ak) = data.get("apiKey").and_then(|v| v.as_str()) {
+                    custom_api_key = Some(ak.to_string());
+                }
+                if let Some(bu) = data.get("baseUrl").and_then(|v| v.as_str()) {
+                    custom_base_url = Some(bu.to_string());
+                }
+                custom_configured = custom_api_key.is_some() && custom_base_url.is_some();
+                continue;
+            }
+
+            // Other dynamic providers (treat as OpenAI Compatible)
+            let name = data.get("name").and_then(|v| v.as_str()).unwrap_or(id);
+            let api_key = data.get("apiKey").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let base_url = data.get("baseUrl").and_then(|v| v.as_str()).map(|s| s.to_string());
+            
+            let mut models = Vec::new();
+            if let Some(config_models) = data.get("models").and_then(|m| m.as_array()) {
+                for m in config_models {
+                    if let (Some(mid), Some(mname)) = (m.get("id").and_then(|v| v.as_str()), m.get("name").and_then(|v| v.as_str())) {
+                        models.push(ModelInfo {
+                            id: format!("{}/{}", id, mid),
+                            name: mname.to_string(),
+                            provider: id.clone(),
+                            description: m.get("description").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                        });
+                    }
+                }
+            }
+
+            if models.is_empty() {
+                models.push(ModelInfo {
+                    id: format!("{}/default", id),
+                    name: "Default Model".into(),
+                    provider: id.clone(),
+                    description: Some("默认模型".into()),
+                });
+            }
+
+            providers.push(ModelProvider {
+                id: id.clone(),
+                name: name.to_string(),
+                env_key: "".into(), // Direct config providers don't use env keys by default
+                base_url_key: None,
+                api_key,
+                base_url,
+                is_custom: true,
+                configured: true,
+                models,
+            });
+        }
+    }
+
+    // Add the default "custom" template
+    providers.push(ModelProvider {
+        id: "custom".into(),
+        name: "OpenAI Compatible".into(),
+        env_key: "CUSTOM_OPENAI_API_KEY".into(),
+        base_url_key: Some("CUSTOM_OPENAI_BASE_URL".into()),
+        api_key: custom_api_key,
+        base_url: custom_base_url,
+        is_custom: true,
+        configured: custom_configured,
+        models: vec![
+            ModelInfo { id: "custom/your-model-name".into(), name: "Custom Model".into(), provider: "custom".into(), description: Some("自定义模型名称".into()) },
+        ],
+    });
+
+    // Combine standard and dynamic providers
+    let mut final_list = known_providers;
+    final_list.extend(providers);
+    final_list
 }
 
 /// Tauri command: test the connection to a specific model.
@@ -263,78 +378,98 @@ pub async fn test_model_connection(provider_id: String, model: String) -> Result
         })
     };
 
+    let config_path = crate::get_config_path();
+    let config_json: serde_json::Value = config_path
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(serde_json::Value::Null);
+
+    let get_config_provider = |id: &str| -> Option<&serde_json::Map<String, serde_json::Value>> {
+        config_json.get("models")?.get("providers")?.get(id)?.as_object()
+    };
+
     let client = reqwest::Client::new();
-    let res = match provider_id.as_str() {
+    
+    // Determine API Key and Base URL based on provider
+    let (api_key, base_url) = match provider_id.as_str() {
         "openai" => {
-            let key = get_env_val("OPENAI_API_KEY").ok_or("No OPENAI_API_KEY found")?;
-            let body = serde_json::json!({
-                "model": model,
-                "messages": [{"role": "user", "content": "Hi"}],
-                "max_tokens": 5
-            });
-            client.post("https://api.openai.com/v1/chat/completions")
-                .header("Authorization", format!("Bearer {}", key))
-                .json(&body)
-                .send()
-                .await
+            let key = get_config_provider("openai").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
+                .or_else(|| get_env_val("OPENAI_API_KEY"))
+                .ok_or("No OPENAI_API_KEY found")?;
+            (key, "https://api.openai.com/v1/".to_string())
         },
         "anthropic" => {
-            let key = get_env_val("ANTHROPIC_API_KEY").ok_or("No ANTHROPIC_API_KEY found")?;
-            let body = serde_json::json!({
-                "model": model,
-                "messages": [{"role": "user", "content": "Hi"}],
-                "max_tokens": 5
-            });
-            client.post("https://api.anthropic.com/v1/messages")
-                .header("x-api-key", key)
-                .header("anthropic-version", "2023-06-01")
-                .json(&body)
-                .send()
-                .await
+            let key = get_config_provider("anthropic").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
+                .or_else(|| get_env_val("ANTHROPIC_API_KEY"))
+                .ok_or("No ANTHROPIC_API_KEY found")?;
+            (key, "https://api.anthropic.com/v1/".to_string())
         },
         "google" => {
-            let key = get_env_val("GEMINI_API_KEY").ok_or("No GEMINI_API_KEY found")?;
+            let key = get_config_provider("google").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
+                .or_else(|| get_env_val("GEMINI_API_KEY"))
+                .ok_or("No GEMINI_API_KEY found")?;
+            // Google uses a different structure, we'll handle URL later
+            (key, String::new()) 
+        },
+        "openrouter" => {
+            let key = get_config_provider("openrouter").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
+                .or_else(|| get_env_val("OPENROUTER_API_KEY"))
+                .ok_or("No OPENROUTER_API_KEY found")?;
+            (key, "https://openrouter.ai/api/v1/".to_string())
+        },
+        _ => {
+            // Dynamic or custom provider
+            let provider = get_config_provider(&provider_id).ok_or(format!("Provider {} not found in config", provider_id))?;
+            let key = provider.get("apiKey").and_then(|v| v.as_str()).map(|s| s.to_string())
+                .or_else(|| if provider_id == "custom" { get_env_val("CUSTOM_OPENAI_API_KEY") } else { None })
+                .ok_or(format!("No API key found for provider {}", provider_id))?;
+            let mut url = provider.get("baseUrl").and_then(|v| v.as_str()).map(|s| s.to_string())
+                .or_else(|| if provider_id == "custom" { get_env_val("CUSTOM_OPENAI_BASE_URL") } else { None })
+                .ok_or(format!("No Base URL found for provider {}", provider_id))?;
+            if !url.ends_with('/') {
+                url.push('/');
+            }
+            (key, url)
+        }
+    };
+
+    let res = match provider_id.as_str() {
+        "google" => {
             let body = serde_json::json!({
                 "contents": [{"parts": [{"text": "Hi"}]}]
             });
-            let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}", model, key);
+            let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}", model, api_key);
             client.post(&url)
                 .json(&body)
                 .send()
                 .await
         },
-        "openrouter" => {
-            let key = get_env_val("OPENROUTER_API_KEY").ok_or("No OPENROUTER_API_KEY found")?;
-            let req_model = if model == "auto" { "openrouter/auto" } else { &model };
+        "anthropic" => {
             let body = serde_json::json!({
-                "model": req_model,
+                "model": model,
                 "messages": [{"role": "user", "content": "Hi"}],
                 "max_tokens": 5
             });
-            client.post("https://openrouter.ai/api/v1/chat/completions")
-                .header("Authorization", format!("Bearer {}", key))
+            client.post(format!("{}messages", base_url))
+                .header("x-api-key", api_key)
+                .header("anthropic-version", "2023-06-01")
                 .json(&body)
                 .send()
                 .await
         },
-        "custom" => {
-            let key = get_env_val("CUSTOM_OPENAI_API_KEY").ok_or("No CUSTOM_OPENAI_API_KEY found")?;
-            let mut base_url = get_env_val("CUSTOM_OPENAI_BASE_URL").ok_or("No CUSTOM_OPENAI_BASE_URL found")?;
-            if !base_url.ends_with('/') {
-                base_url.push('/');
-            }
+        _ => {
+            // OpenAI style
             let body = serde_json::json!({
                 "model": model,
                 "messages": [{"role": "user", "content": "Hi"}],
                 "max_tokens": 5
             });
             client.post(format!("{}chat/completions", base_url))
-                .header("Authorization", format!("Bearer {}", key))
+                .header("Authorization", format!("Bearer {}", api_key))
                 .json(&body)
                 .send()
                 .await
-        },
-        _ => return Err(format!("Unknown provider ID: {}", provider_id)),
+        }
     };
 
     match res {

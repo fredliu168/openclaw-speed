@@ -32,6 +32,8 @@ pub struct ModelProvider {
     pub name: String,
     pub env_key: String,
     pub base_url_key: Option<String>,
+    pub api_key: Option<String>,
+    pub base_url: Option<String>,
     pub is_custom: bool,
     pub configured: bool,
     pub models: Vec<ModelInfo>,

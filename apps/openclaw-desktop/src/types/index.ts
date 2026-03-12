@@ -23,6 +23,8 @@ export interface ModelProvider {
   name: string;
   env_key: string;
   base_url_key: string | null;
+  api_key?: string;
+  base_url?: string;
   is_custom: boolean;
   configured: boolean;
   models: ModelInfo[];
