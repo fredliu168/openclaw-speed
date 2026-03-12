@@ -1,0 +1,338 @@
+import { useTranslation } from 'react-i18next';
+import { useAppStore } from '../stores/appStore';
+import { invoke } from '@tauri-apps/api/core';
+import { useEffect, useState } from 'react';
+import {
+  Eye,
+  EyeOff,
+  Save,
+  Star,
+} from 'lucide-react';
+import type { ModelProvider } from '../types';
+
+export function ModelsPage() {
+  const { t } = useTranslation();
+  const { providers, setProviders, selectedModel, setSelectedModel } = useAppStore();
+  const [expandedProvider, setExpandedProvider] = useState<string | null>(null);
+  const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
+  const [keyVisibility, setKeyVisibility] = useState<Record<string, boolean>>({});
+  const [baseUrls, setBaseUrls] = useState<Record<string, string>>({});
+  const [customModelIds, setCustomModelIds] = useState<Record<string, string>>({});
+  const [testingModel, setTestingModel] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<Record<string, 'success' | 'error' | null>>({});
+
+  useEffect(() => {
+    const loadProviders = async () => {
+      try {
+        const p = await invoke<ModelProvider[]>('get_model_providers');
+        setProviders(p);
+
+        // Load existing values from .env
+        const envContent = await invoke<string>('read_env_file');
+        const envLines = envContent.split('\n');
+        const envMap: Record<string, string> = {};
+        envLines.forEach(line => {
+          const trimmed = line.trim();
+          if (trimmed && !trimmed.startsWith('#') && trimmed.includes('=')) {
+            const [k, ...v] = trimmed.split('=');
+            envMap[k.trim()] = v.join('=').trim();
+          }
+        });
+
+        const newApiKeys: Record<string, string> = {};
+        const newBaseUrls: Record<string, string> = {};
+        p.forEach(provider => {
+          if (envMap[provider.env_key]) {
+            newApiKeys[provider.id] = envMap[provider.env_key];
+          }
+          if (provider.base_url_key && envMap[provider.base_url_key]) {
+            newBaseUrls[provider.id] = envMap[provider.base_url_key];
+          }
+        });
+        setApiKeys(newApiKeys);
+        setBaseUrls(newBaseUrls);
+
+        // Load current custom model name if applicable
+        const configStr = await invoke<string>('read_config');
+        if (configStr) {
+          const config = JSON.parse(configStr);
+          const primaryModel = config.agents?.defaults?.model?.primary || '';
+          
+          // Determine if it's a custom model
+          const isKnownProvider = p.some(prov => !prov.is_custom && primaryModel.startsWith(prov.id + '/'));
+          if (!isKnownProvider && primaryModel) {
+            const cleanModel = primaryModel.startsWith('custom/') 
+              ? primaryModel.replace('custom/', '') 
+              : primaryModel;
+            setCustomModelIds({ custom: cleanModel });
+          }
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    loadProviders();
+  }, []);
+
+  const toggleVisibility = (id: string) => {
+    setKeyVisibility(v => ({ ...v, [id]: !v[id] }));
+  };
+
+  const handleSaveKey = async (provider: ModelProvider) => {
+    const key = apiKeys[provider.id];
+    const baseUrl = baseUrls[provider.id];
+    if (!key && !baseUrl) return;
+
+    try {
+      const envContent = await invoke<string>('read_env_file');
+      let lines = envContent.split('\n');
+      
+      if (key) {
+        lines = lines.filter(l => !l.startsWith(provider.env_key + '='));
+        lines.push(`${provider.env_key}=${key}`);
+      }
+      
+      if (provider.is_custom && provider.base_url_key && baseUrl) {
+        lines = lines.filter(l => !l.startsWith(provider.base_url_key! + '='));
+        lines.push(`${provider.base_url_key}=${baseUrl}`);
+      }
+
+      await invoke('write_env_file', { content: lines.join('\n') });
+
+      // Refresh providers
+      const p = await invoke<ModelProvider[]>('get_model_providers');
+      setProviders(p);
+    } catch (err) {
+      console.error('Failed to save API key:', err);
+    }
+  };
+
+  const handleSetDefault = async (modelId: string) => {
+    setSelectedModel(modelId);
+    try {
+      const configStr = await invoke<string>('read_config');
+      const config = configStr ? JSON.parse(configStr) : {};
+      
+      if (!config.agents) config.agents = {};
+      if (!config.agents.defaults) config.agents.defaults = {};
+      if (!config.agents.defaults.model) config.agents.defaults.model = {};
+      
+      config.agents.defaults.model.primary = modelId;
+      await invoke('write_config', { content: JSON.stringify(config, null, 2) });
+    } catch (err) {
+      console.error('Failed to set default model:', err);
+    }
+  };
+
+  const handleTestConnection = async (provider: ModelProvider) => {
+    let modelToTest = provider.models[0]?.id;
+    
+    if (provider.is_custom) {
+      const customId = customModelIds[provider.id];
+      if (!customId) return;
+      modelToTest = customId;
+    }
+
+    if (!modelToTest) return;
+
+    setTestingModel(provider.id);
+    setTestResult(prev => ({ ...prev, [provider.id]: null }));
+
+    try {
+      const success = await invoke<boolean>('test_model_connection', {
+        providerId: provider.id,
+        model: modelToTest.replace(`${provider.id}/`, '') // Strip prefix if present for the Rust backend
+      });
+      setTestResult(prev => ({ ...prev, [provider.id]: success ? 'success' : 'error' }));
+    } catch (err) {
+      console.error('Test connection failed:', err);
+      setTestResult(prev => ({ ...prev, [provider.id]: 'error' }));
+    } finally {
+      setTestingModel(null);
+    }
+  };
+
+  return (
+    <div className="animate-fade-in">
+      <div className="page-header">
+        <h1>{t('models.title')}</h1>
+        <p>{t('models.subtitle')}</p>
+      </div>
+
+      <div className="card-grid">
+        {providers.map(provider => (
+          <div
+            key={provider.id}
+            className={`provider-card ${expandedProvider === provider.id ? 'selected' : ''}`}
+            onClick={() => setExpandedProvider(
+              expandedProvider === provider.id ? null : provider.id
+            )}
+          >
+            <div className="provider-card-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div className={`provider-icon ${provider.id}`}>
+                  {provider.name.charAt(0)}
+                </div>
+                <div>
+                  <div style={{ fontWeight: 600 }}>{provider.name}</div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                    {(() => {
+                      const isActive = provider.is_custom
+                        ? (selectedModel && !providers.some(p => !p.is_custom && selectedModel.startsWith(p.id + '/')))
+                        : (selectedModel?.startsWith(provider.id + '/'));
+                      
+                      if (isActive) {
+                        const modelName = provider.is_custom 
+                          ? (selectedModel?.replace('custom/', '') || '')
+                          : (provider.models.find(m => m.id === selectedModel)?.name || selectedModel?.split('/').pop());
+                        
+                        return (
+                          <span style={{ color: 'var(--color-primary)', fontWeight: 500 }}>
+                            {modelName}
+                          </span>
+                        );
+                      }
+                      return t('models.modelCount', { count: provider.models.length });
+                    })()}
+                  </div>
+                </div>
+              </div>
+              <span className={`badge ${provider.configured ? 'badge-success' : 'badge-warning'}`}>
+                <span className="badge-dot" />
+                {provider.configured ? t('models.configured') : t('models.notConfigured')}
+              </span>
+            </div>
+
+            {expandedProvider === provider.id && (
+              <div onClick={e => e.stopPropagation()} style={{ marginTop: '16px' }}>
+                <div className="divider" />
+
+                {/* Base URL Input for Custom Providers */}
+                {provider.is_custom && provider.base_url_key && (
+                  <div className="input-group" style={{ marginBottom: '16px' }}>
+                    <label>{t('models.baseUrl')} ({provider.base_url_key})</label>
+                    <div className="input-with-action">
+                      <input
+                        className="input"
+                        type="text"
+                        placeholder="https://api.openai.com/v1"
+                        value={baseUrls[provider.id] || ''}
+                        onChange={e => setBaseUrls(b => ({ ...b, [provider.id]: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* API Key Input */}
+                <div className="input-group" style={{ marginBottom: '16px' }}>
+                  <label>{t('models.apiKey')} ({provider.env_key})</label>
+                  <div className="input-with-action">
+                    <input
+                      className="input"
+                      type={keyVisibility[provider.id] ? 'text' : 'password'}
+                      placeholder={t('models.enterApiKey')}
+                      value={apiKeys[provider.id] || ''}
+                      onChange={e => setApiKeys(k => ({ ...k, [provider.id]: e.target.value }))}
+                    />
+                    <button
+                      className="btn btn-icon btn-secondary"
+                      onClick={() => toggleVisibility(provider.id)}
+                    >
+                      {keyVisibility[provider.id] ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                    <button
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleSaveKey(provider)}
+                    >
+                      <Save size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Connection Controls */}
+                <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    disabled={!provider.configured || testingModel === provider.id || (provider.is_custom && !customModelIds[provider.id])}
+                    onClick={() => handleTestConnection(provider)}
+                  >
+                    {testingModel === provider.id ? t('models.testing') : t('models.testConnection')}
+                  </button>
+                  {testResult[provider.id] === 'success' && (
+                    <span style={{ color: 'var(--color-success)', fontSize: '13px', display: 'flex', alignItems: 'center' }}>
+                      {t('models.connectionSuccess')}
+                    </span>
+                  )}
+                  {testResult[provider.id] === 'error' && (
+                    <span style={{ color: 'var(--color-danger)', fontSize: '13px', display: 'flex', alignItems: 'center' }}>
+                      {t('models.connectionFailed')}
+                    </span>
+                  )}
+                </div>
+
+                {/* Model list */}
+                <div className="input-group">
+                  <label>{t('models.selectModel')}</label>
+                  {provider.is_custom ? (
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <input
+                        className="input"
+                        placeholder={t('models.customModelPlaceholder', { defaultValue: 'e.g. gpt-4o' })}
+                        value={customModelIds[provider.id] || ''}
+                        onChange={e => setCustomModelIds(m => ({ ...m, [provider.id]: e.target.value }))}
+                        style={{ flex: 1 }}
+                      />
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => handleSetDefault(`${provider.id}/${customModelIds[provider.id]}`)}
+                        disabled={!customModelIds[provider.id]}
+                      >
+                        {t('models.setAsDefault')}
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      {provider.models.map(model => (
+                        <div
+                          key={model.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '10px 14px',
+                            background: selectedModel === model.id
+                              ? 'var(--color-primary-light)'
+                              : 'var(--bg-elevated)',
+                            border: selectedModel === model.id
+                              ? '1px solid var(--color-primary)'
+                              : '1px solid var(--border-subtle)',
+                            borderRadius: 'var(--radius-sm)',
+                            cursor: 'pointer',
+                            transition: 'all var(--transition-fast)',
+                          }}
+                          onClick={() => handleSetDefault(model.id)}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 600, fontSize: '13px' }}>{model.name}</div>
+                            {model.description && (
+                              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                                {model.description}
+                              </div>
+                            )}
+                          </div>
+                          {selectedModel === model.id && (
+                            <Star size={16} style={{ color: 'var(--color-primary)' }} fill="var(--color-primary)" />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
