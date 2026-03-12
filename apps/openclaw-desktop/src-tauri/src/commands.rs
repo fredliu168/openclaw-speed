@@ -362,7 +362,12 @@ pub fn get_model_providers() -> Vec<ModelProvider> {
 /// Tauri command: test the connection to a specific model.
 /// We use reqwest to do a simple chat completion with "Hi" to see if it is configured correctly.
 #[tauri::command]
-pub async fn test_model_connection(provider_id: String, model: String) -> Result<bool, String> {
+pub async fn test_model_connection(
+    provider_id: String, 
+    model: String,
+    api_key_override: Option<String>,
+    base_url_override: Option<String>
+) -> Result<bool, String> {
     let env_content = get_env_path()
         .and_then(|p| fs::read_to_string(p).ok())
         .unwrap_or_default();
@@ -393,41 +398,47 @@ pub async fn test_model_connection(provider_id: String, model: String) -> Result
     // Determine API Key and Base URL based on provider
     let (api_key, base_url) = match provider_id.as_str() {
         "openai" => {
-            let key = get_config_provider("openai").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
-                .or_else(|| get_env_val("OPENAI_API_KEY"))
-                .ok_or("No OPENAI_API_KEY found")?;
+            let key = api_key_override.or_else(|| {
+                get_config_provider("openai").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
+                    .or_else(|| get_env_val("OPENAI_API_KEY"))
+            }).ok_or("No OPENAI_API_KEY found")?;
             (key, "https://api.openai.com/v1/".to_string())
         },
         "anthropic" => {
-            let key = get_config_provider("anthropic").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
-                .or_else(|| get_env_val("ANTHROPIC_API_KEY"))
-                .ok_or("No ANTHROPIC_API_KEY found")?;
+            let key = api_key_override.or_else(|| {
+                get_config_provider("anthropic").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
+                    .or_else(|| get_env_val("ANTHROPIC_API_KEY"))
+            }).ok_or("No ANTHROPIC_API_KEY found")?;
             (key, "https://api.anthropic.com/v1/".to_string())
         },
         "google" => {
-            let key = get_config_provider("google").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
-                .or_else(|| get_env_val("GEMINI_API_KEY"))
-                .ok_or("No GEMINI_API_KEY found")?;
+            let key = api_key_override.or_else(|| {
+                get_config_provider("google").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
+                    .or_else(|| get_env_val("GEMINI_API_KEY"))
+            }).ok_or("No GEMINI_API_KEY found")?;
             // Google uses a different structure, we'll handle URL later
             (key, String::new()) 
         },
         "openrouter" => {
-            let key = get_config_provider("openrouter").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
-                .or_else(|| get_env_val("OPENROUTER_API_KEY"))
-                .ok_or("No OPENROUTER_API_KEY found")?;
+            let key = api_key_override.or_else(|| {
+                get_config_provider("openrouter").and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
+                    .or_else(|| get_env_val("OPENROUTER_API_KEY"))
+            }).ok_or("No OPENROUTER_API_KEY found")?;
             (key, "https://openrouter.ai/api/v1/".to_string())
         },
         _ => {
             // Dynamic or custom provider
             let provider = get_config_provider(&provider_id);
             
-            let key = provider.and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
-                .or_else(|| if provider_id == "custom" { get_env_val("CUSTOM_OPENAI_API_KEY") } else { None })
-                .ok_or(format!("No API key found for provider {}", provider_id))?;
+            let key = api_key_override.or_else(|| {
+                provider.and_then(|p| p.get("apiKey")).and_then(|v| v.as_str()).map(|s| s.to_string())
+                    .or_else(|| if provider_id == "custom" { get_env_val("CUSTOM_OPENAI_API_KEY") } else { None })
+            }).ok_or(format!("No API key found for provider {}", provider_id))?;
                 
-            let mut url = provider.and_then(|p| p.get("baseUrl")).and_then(|v| v.as_str()).map(|s| s.to_string())
-                .or_else(|| if provider_id == "custom" { get_env_val("CUSTOM_OPENAI_BASE_URL") } else { None })
-                .ok_or(format!("No Base URL found for provider {}", provider_id))?;
+            let mut url = base_url_override.or_else(|| {
+                provider.and_then(|p| p.get("baseUrl")).and_then(|v| v.as_str()).map(|s| s.to_string())
+                    .or_else(|| if provider_id == "custom" { get_env_val("CUSTOM_OPENAI_BASE_URL") } else { None })
+            }).ok_or(format!("No Base URL found for provider {}", provider_id))?;
                 
             let _api = provider.and_then(|p| p.get("api")).and_then(|v| v.as_str()).map(|s| s.to_string())
                 .unwrap_or_else(|| "openai-completions".to_string());

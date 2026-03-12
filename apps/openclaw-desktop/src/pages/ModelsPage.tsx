@@ -102,9 +102,8 @@ export function ModelsPage() {
     const baseUrl = baseUrls[provider.id];
     
     try {
-      // For standard providers WITHOUT env_key override (some might have it set to empty now),
-      // or for dynamic providers, we save to openclaw.json
-      if (!provider.env_key || provider.id !== 'custom') {
+      // Save custom providers (both hardcoded 'custom' and dynamic ones) to openclaw.json
+      if (provider.is_custom) {
         const configStr = await invoke<string>('read_config');
         const config = configStr ? JSON.parse(configStr) : {};
         if (!config.models) config.models = {};
@@ -118,10 +117,11 @@ export function ModelsPage() {
         if (key) p.apiKey = key;
         if (baseUrl) p.baseUrl = baseUrl;
         p.api = "openai-completions";
+        p.name = provider.name; // Keep name synced
         
         await invoke('write_config', { content: JSON.stringify(config, null, 2) });
-      } else {
-        // Legacy .env saving for default providers
+      } else if (provider.env_key) {
+        // Legacy .env saving for default non-custom providers (OpenAI, Anthropic, etc)
         const envContent = await invoke<string>('read_env_file');
         let lines = envContent.split('\n');
         
@@ -130,11 +130,6 @@ export function ModelsPage() {
           lines.push(`${provider.env_key}=${key}`);
         }
         
-        if (provider.is_custom && provider.base_url_key && baseUrl) {
-          lines = lines.filter(l => !l.startsWith(provider.base_url_key! + '='));
-          lines.push(`${provider.base_url_key}=${baseUrl}`);
-        }
-
         await invoke('write_env_file', { content: lines.join('\n') });
       }
 
@@ -182,7 +177,9 @@ export function ModelsPage() {
     try {
       const success = await invoke<boolean>('test_model_connection', {
         providerId: provider.id,
-        model: modelToTest
+        model: modelToTest,
+        apiKeyOverride: apiKeys[provider.id] || null,
+        baseUrlOverride: baseUrls[provider.id] || null
       });
       setTestResult(prev => ({ ...prev, [provider.id]: success ? 'success' : 'error' }));
     } catch (err) {
